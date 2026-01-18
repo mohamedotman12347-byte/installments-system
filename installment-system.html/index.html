@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>نظام إدارة الأقساط</title>
+
+<style>
+
+    
+body {
+  font-family: Tahoma;
+  background:#0f172a;
+  color:#fff;
+  margin:0;
+}
+.container{max-width:1100px;margin:auto;padding:20px}
+.hidden{display:none}
+.card{background:rgba(255,255,255,.05);padding:15px;border-radius:10px;margin-bottom:20px}
+h1,h2{color:#38bdf8}
+input,button{
+  width:100%;padding:10px;margin:5px 0;border:none;border-radius:6px
+}
+input{background:#020617;color:#fff;border:1px solid #334155}
+button{background:#38bdf8;font-weight:bold;cursor:pointer}
+table{width:100%;border-collapse:collapse}
+th,td{border:1px solid #334155;padding:8px;text-align:center}
+th{background:#020617}
+.paid{color:#22c55e}
+.late{color:#ef4444}
+.late-client{background:rgba(239,68,68,.2)}
+.alert{background:#7f1d1d;padding:10px;border-radius:6px;margin-bottom:10px}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<!-- LOGIN -->
+<div id="login">
+  <h1>تسجيل الدخول</h1>
+  <input id="username" placeholder="اسم المستخدم">
+  <input id="password" type="password" placeholder="كلمة السر">
+  <button onclick="login()">دخول</button>
+</div>
+
+<!-- APP -->
+<div id="app" class="hidden">
+
+<div class="card"> <h2>حاسبة الفائدة</h2> <input id="baseAmount" placeholder="المبلغ الأساسي"> <input id="interest" placeholder="نسبة الفائدة %"> <input id="months" placeholder="عدد الشهور"> <button onclick="calculate()">احسب</button> <p id="calcResult"></p> </div>
+
+
+
+<h1>نظام إدارة الأقساط</h1>
+
+<div class="card">
+<h2>إضافة عميل</h2>
+<input id="clientName" placeholder="اسم العميل">
+<input id="clientPhone" placeholder="رقم الهاتف">
+<input id="clientTotal" placeholder="إجمالي المبلغ">
+<input id="clientMonths" placeholder="عدد الشهور">
+<input id="firstDate" type="date">
+<button onclick="addClient()">حفظ العميل</button>
+</div>
+
+<div id="lateAlert" class="alert hidden"></div>
+
+<div class="card">
+<input placeholder="بحث سريع" onkeyup="search(this.value)">
+</div>
+
+<div class="card">
+<h2>العملاء</h2>
+<table>
+<thead>
+<tr>
+<th>الاسم</th><th>الهاتف</th><th>الإجمالي</th><th>الشهور</th><th>القسط</th><th>حذف</th>
+</tr>
+</thead>
+<tbody id="clientsTable"></tbody>
+</table>
+</div>
+
+<div class="card hidden" id="installmentsCard">
+<h2 id="installmentsTitle"></h2>
+<table>
+<thead>
+<tr>
+<th>الشهر</th><th>الاستحقاق</th><th>المدفوع</th><th>الحالة</th><th>دفعة</th>
+</tr>
+</thead>
+<tbody id="installmentsTable"></tbody>
+</table>
+</div>
+
+<div class="card">
+<h2>📊 تقرير الشهر الحالي</h2>
+<p id="report"></p>
+</div>
+
+<div class="card">
+<button onclick="backup()">نسخة احتياطية</button>
+<input type="file" onchange="restore(event)">
+</div>
+
+</div>
+</div>
+
+<script>
+// user
+if(!localStorage.getItem("user")){
+  localStorage.setItem("user",JSON.stringify({username:"Mohamed",password:"2006"}))
+}
+
+let clients = JSON.parse(localStorage.getItem("clients")||"[]");
+
+function login(){
+  if(username.value==="Mohamed" && password.value==="2006"){
+    document.getElementById("login").classList.add("hidden");
+    document.getElementById("app").classList.remove("hidden");
+    renderClients();
+    monthlyReport();
+  }else alert("خطأ");
+}
+
+// ADD CLIENT
+function addClient(){
+  const total=+clientTotal.value;
+  const m=+clientMonths.value;
+  const start=new Date(firstDate.value);
+  let inst=[];
+  for(let i=0;i<m;i++){
+    let d=new Date(start);
+    d.setMonth(d.getMonth()+i);
+    inst.push({
+      month:i+1,
+      dueDate:d.toISOString().split("T")[0],
+      paid:0,
+      status:"متأخر"
+    });
+  }
+  clients.push({
+    id:Date.now(),
+    name:clientName.value,
+    phone:clientPhone.value,
+    total,
+    months:m,
+    monthly: total / m,
+    installments:inst
+  });
+  save();
+}
+
+// RENDER CLIENTS
+function renderClients(list=clients){
+  clientsTable.innerHTML="";
+  let late=0;
+  list.forEach(c=>{
+    const today = new Date();
+today.setHours(0,0,0,0);
+
+let hasLate = c.installments.some(i => {
+  const due = new Date(i.dueDate);
+  due.setHours(0,0,0,0);
+  return today >= due && i.paid < c.monthly;
+});
+
+    if(hasLate) late++;
+    clientsTable.innerHTML+=`
+    <tr class="${hasLate?'late-client':''}">
+      <td onclick="showInstallments(${c.id})" style="cursor:pointer">${c.name}</td>
+      <td>${c.phone}</td>
+      <td>${c.total}</td>
+      <td>${c.months}</td>
+      <td>${c.monthly}</td>
+      <td><button style="background:#ef4444" onclick="deleteClient(${c.id})">مسح</button></td>
+    </tr>`;
+  });
+  if(late){
+    lateAlert.innerText=`⚠️ عملاء متأخرين: ${late}`;
+    lateAlert.classList.remove("hidden");
+  }else lateAlert.classList.add("hidden");
+}
+
+// INSTALLMENTS + PARTIAL PAYMENT
+function showInstallments(id){
+  const c=clients.find(x=>x.id===id);
+  installmentsTitle.innerText=`أقساط ${c.name}`;
+  installmentsTable.innerHTML="";
+  const today=new Date();
+  c.installments.forEach((i,idx)=>{
+    const due=new Date(i.dueDate);
+    if(i.paid>=c.monthly) i.status="مدفوع";
+    const today = new Date();
+today.setHours(0,0,0,0);
+
+c.installments.forEach((i,idx)=>{
+  const due = new Date(i.dueDate);
+  due.setHours(0,0,0,0);
+
+  if (i.paid >= c.monthly) {
+    i.status = "مدفوع";
+  } 
+  else if (today >= due) {
+    i.status = "متأخر";
+  } 
+  else {
+    i.status = "في الميعاد";
+  }
+
+  installmentsTable.innerHTML += `
+    <tr>
+      <td>${i.month}</td>
+      <td>${i.dueDate}</td>
+      <td>${i.paid}</td>
+      <td class="${i.status==='مدفوع'?'paid':i.status==='متأخر'?'late':''}">
+        ${i.status}
+      </td>
+      <td>
+        <input type="number" placeholder="مبلغ"
+          onchange="pay(${id},${idx},this.value)">
+      </td>
+    </tr>`;
+});
+
+    installmentsTable.innerHTML+=`
+    <tr>
+      <td>${i.month}</td>
+      <td>${i.dueDate}</td>
+      <td>${i.paid}</td>
+      <td class="${i.status==='مدفوع'?'paid':'late'}">${i.status}</td>
+      <td>
+        <input type="number" placeholder="مبلغ" onchange="pay(${id},${idx},this.value)">
+      </td>
+    </tr>`;
+  });
+  installmentsCard.classList.remove("hidden");
+  save(false);
+}
+
+function pay(cid,idx,amount){
+  const c=clients.find(x=>x.id===cid);
+  c.installments[idx].paid+= +amount;
+  save();
+  showInstallments(cid);
+}
+
+// DELETE
+function deleteClient(id){
+  if(confirm("مسح العميل؟")){
+    clients=clients.filter(c=>c.id!==id);
+    save();
+  }
+}
+
+// SEARCH
+function search(v){
+  renderClients(clients.filter(c=>c.name.includes(v)||c.phone.includes(v)))
+}
+
+// REPORT
+function monthlyReport(){
+  const now=new Date();
+  let paid=0,late=0;
+  clients.forEach(c=>{
+    c.installments.forEach(i=>{
+      const d=new Date(i.dueDate);
+      if(d.getMonth()===now.getMonth()){
+        paid+=i.paid;
+        if(i.status==="متأخر") late++;
+      }
+    });
+  });
+  report.innerHTML=`
+  💰 المتحصل: ${paid}<br>
+  ⏰ أقساط متأخرة: ${late}
+  `;
+}
+
+// SAVE
+function save(refresh=true){
+  localStorage.setItem("clients",JSON.stringify(clients));
+  if(refresh){
+    renderClients();
+    monthlyReport();
+  }
+}
+
+// BACKUP
+function backup(){
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(clients)]));
+  a.download="backup.json";
+  a.click();
+}
+function restore(e){
+  const r=new FileReader();
+  r.onload=()=>{clients=JSON.parse(r.result);save()}
+  r.readAsText(e.target.files[0]);
+}
+</script>
+</body>
+</html>
